@@ -1,16 +1,37 @@
-# React + Vite
+# Learning Management System (LMS)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A modern Learning Management System built using React.js.
 
-Currently, two official plugins are available:
+## Project Overview
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+This project aims to develop a complete LMS frontend with interactive dashboards for Students, Instructors, and Admins.
 
-## React Compiler
+## Technologies Used
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- React.js
+- JavaScript
+- CSS
+- React Router DOM
+- Lucide React
+- Local Storage
+- Git & GitHub
 
-## Expanding the Oxlint configuration
+## Features
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+- Responsive user interface
+- Course management
+- Student dashboard
+- Instructor dashboard
+- Admin dashboard
+- Course CRUD operations
+- Local Storage data persistence
+- Simulated authentication
+- Course enrollment and progress tracking
+
+## Project Status
+
+Frontend development in progress.
+
+## Developer
+
+Madhavi Kolluru
