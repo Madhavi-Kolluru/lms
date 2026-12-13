@@ -252,3 +252,16 @@
 .newsletter-form button:hover {
   transform: scale(1.06);
 }
+.nav-links button {
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 100px;
+}

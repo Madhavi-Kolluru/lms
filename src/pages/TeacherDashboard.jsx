@@ -29,7 +29,11 @@ import {
   Home,
   CheckCircle2,
   Clock3,
-  XCircle
+  XCircle,
+  PlayCircle,
+  Link as LinkIcon,
+  ExternalLink,
+  Download
 } from "lucide-react";
 
 import {
@@ -40,7 +44,6 @@ import {
 } from "../utils/auth";
 
 import TeacherAttendance from "./TeacherAttendance";
-
 import "../styles/TeacherDashboard.css";
 
 // LOCAL STORAGE HELPERS
@@ -93,11 +96,15 @@ const initialAssignmentForm = {
   totalMarks: ""
 };
 
-// COURSE STATUS HELPER
-
-const getCourseStatus = (course) => {
-  return course.status || "pending";
+const initialLessonForm = {
+  title: "",
+  description: "",
+  videoUrl: "",
+  materialUrl: "",
+  duration: ""
 };
+
+const getCourseStatus = (course) => course.status || "pending";
 
 // TEACHER DASHBOARD
 
@@ -121,11 +128,9 @@ export default function TeacherDashboard() {
 
   const [courses, setCourses] = useState(() => getStoredData(courseKey));
   const [classes, setClasses] = useState(() => getStoredData(classKey));
-
   const [assignments, setAssignments] = useState(() =>
     getStoredData(assignmentKey)
   );
-
   const [deletedItems, setDeletedItems] = useState(() =>
     getStoredData(deletedKey)
   );
@@ -138,7 +143,10 @@ export default function TeacherDashboard() {
   const [courseForm, setCourseForm] = useState(initialCourseForm);
   const [classForm, setClassForm] = useState(initialClassForm);
   const [assignmentForm, setAssignmentForm] = useState(initialAssignmentForm);
+  const [lessonForm, setLessonForm] = useState(initialLessonForm);
 
+  const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [editingLessonId, setEditingLessonId] = useState(null);
   const [formError, setFormError] = useState("");
 
   // PROFILE SETTINGS
@@ -182,8 +190,6 @@ export default function TeacherDashboard() {
     saveData(deletedKey, deletedItems);
   }, [deletedKey, deletedItems]);
 
-  // UPDATE PROFILE FORM
-
   useEffect(() => {
     if (user) {
       setSettingsForm({
@@ -195,9 +201,10 @@ export default function TeacherDashboard() {
 
   // STUDENTS
 
-  const students = useMemo(() => {
-    return getUsers().filter((item) => item.role === "student");
-  }, []);
+  const students = useMemo(
+    () => getUsers().filter((item) => item.role === "student"),
+    []
+  );
 
   // COURSE COUNTS
 
@@ -213,11 +220,7 @@ export default function TeacherDashboard() {
     (course) => getCourseStatus(course) === "rejected"
   );
 
-  // ONLY APPROVED COURSES CAN BE USED FOR CLASSES AND ASSIGNMENTS
-
-  const availableCourses = courses.filter(
-    (course) => getCourseStatus(course) === "approved"
-  );
+  const availableCourses = approvedCourses;
 
   // SEARCH FILTERS
 
@@ -230,38 +233,36 @@ export default function TeacherDashboard() {
   );
 
   const filteredClasses = classes.filter((item) =>
-    (item.title || "").toLowerCase().includes(normalizedSearch)
+    `${item.title || ""} ${item.courseId || ""}`
+      .toLowerCase()
+      .includes(normalizedSearch)
   );
 
   const filteredAssignments = assignments.filter((item) =>
-    (item.title || "").toLowerCase().includes(normalizedSearch)
+    `${item.title || ""} ${item.courseId || ""}`
+      .toLowerCase()
+      .includes(normalizedSearch)
   );
 
   // HELPERS
 
-  const getCourseName = (courseId) => {
-    return (
-      courses.find((course) => course.id === courseId)?.title ||
-      "Course not found"
-    );
-  };
+  const getCourseName = (courseId) =>
+    courses.find((course) => course.id === courseId)?.title ||
+    "Course not found";
 
-  const isCourseApproved = (courseId) => {
-    return courses.some(
+  const isCourseApproved = (courseId) =>
+    courses.some(
       (course) =>
         course.id === courseId &&
         getCourseStatus(course) === "approved"
     );
-  };
 
   const formatDate = (date) => {
     if (!date) return "Not scheduled";
 
     const parsedDate = new Date(`${date}T00:00:00`);
 
-    if (Number.isNaN(parsedDate.getTime())) {
-      return "Not scheduled";
-    }
+    if (Number.isNaN(parsedDate.getTime())) return "Not scheduled";
 
     return parsedDate.toLocaleDateString("en-IN", {
       day: "numeric",
@@ -313,18 +314,20 @@ export default function TeacherDashboard() {
   const closeModal = () => {
     setModalType("");
     setEditingItem(null);
+    setEditingLessonId(null);
+    setSelectedCourseId("");
     setFormError("");
 
     setCourseForm(initialCourseForm);
     setClassForm(initialClassForm);
     setAssignmentForm(initialAssignmentForm);
+    setLessonForm(initialLessonForm);
   };
 
   // COURSE CRUD
 
   const openCourseModal = (course = null) => {
     setEditingItem(course);
-
     setFormError("");
 
     setCourseForm(
@@ -342,36 +345,151 @@ export default function TeacherDashboard() {
     setModalType("course");
   };
 
- 
-const handleCourseSubmit = (event) => {
-  event.preventDefault();
+  const handleCourseSubmit = (event) => {
+    event.preventDefault();
+    setFormError("");
 
-  if (editingItem) {
+    if (editingItem) {
+      // Editing course details requires admin approval again.
+      setCourses((previous) =>
+        previous.map((course) =>
+          course.id === editingItem.id
+            ? {
+                ...course,
+                ...courseForm,
+                status: "pending",
+                adminRemarks: "",
+                updatedAt: new Date().toISOString()
+              }
+            : course
+        )
+      );
+    } else {
+      setCourses((previous) => [
+        ...previous,
+        {
+          id: createId(),
+          ...courseForm,
+          lessons: [],
+          status: "pending",
+          teacherId,
+          teacherName: user.name,
+          teacherEmail: user.email,
+          createdAt: new Date().toISOString()
+        }
+      ]);
+    }
+
+    closeModal();
+  };
+
+  // LESSON / VIDEO MANAGEMENT
+
+  const openLessonModal = (course, lesson = null) => {
+    setSelectedCourseId(course.id);
+    setEditingLessonId(lesson?.id || null);
+    setEditingItem(course);
+    setFormError("");
+
+    setLessonForm(
+      lesson
+        ? {
+            title: lesson.title || "",
+            description: lesson.description || "",
+            videoUrl: lesson.videoUrl || "",
+            materialUrl: lesson.materialUrl || "",
+            duration: lesson.duration || ""
+          }
+        : initialLessonForm
+    );
+
+    setModalType("lesson");
+  };
+
+  const handleLessonSubmit = (event) => {
+    event.preventDefault();
+    setFormError("");
+
+    if (!lessonForm.title.trim()) {
+      setFormError("Please enter a lesson title.");
+      return;
+    }
+
+    if (!lessonForm.videoUrl.trim() && !lessonForm.materialUrl.trim()) {
+      setFormError("Add a video link or learning material link.");
+      return;
+    }
+
+    const course = courses.find(
+      (item) => item.id === selectedCourseId
+    );
+
+    if (!course) {
+      setFormError("Course not found. Please try again.");
+      return;
+    }
+
+    const currentLessons = Array.isArray(course.lessons)
+      ? course.lessons
+      : [];
+
+    let updatedLessons;
+
+    if (editingLessonId) {
+      updatedLessons = currentLessons.map((lesson) =>
+        lesson.id === editingLessonId
+          ? {
+              ...lesson,
+              ...lessonForm,
+              updatedAt: new Date().toISOString()
+            }
+          : lesson
+      );
+    } else {
+      updatedLessons = [
+        ...currentLessons,
+        {
+          id: createId(),
+          ...lessonForm,
+          createdAt: new Date().toISOString()
+        }
+      ];
+    }
+
+    setCourses((previous) =>
+      previous.map((item) =>
+        item.id === selectedCourseId
+          ? {
+              ...item,
+              lessons: updatedLessons
+            }
+          : item
+      )
+    );
+
+    closeModal();
+  };
+
+  const deleteLesson = (courseId, lessonId) => {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this lesson?"
+    );
+
+    if (!confirmed) return;
+
     setCourses((previous) =>
       previous.map((course) =>
-        course.id === editingItem.id
-          ? { ...course, ...courseForm }
+        course.id === courseId
+          ? {
+              ...course,
+              lessons: (course.lessons || []).filter(
+                (lesson) => lesson.id !== lessonId
+              )
+            }
           : course
       )
     );
-  } else {
-    setCourses((previous) => [
-      ...previous,
-      {
-        id: createId(),
-        ...courseForm,
-        status: "pending",
-        teacherId: teacherId,
-        teacherName: user.name,
-        teacherEmail: user.email,
-        createdAt: new Date().toISOString()
-      }
-    ]);
-  }
-
-  closeModal();
-};
-
+  };
 
   // LIVE CLASS CRUD
 
@@ -517,7 +635,6 @@ const handleCourseSubmit = (event) => {
     delete restoredItem.deletedAt;
 
     if (item.itemType === "course") {
-      // Restored courses must go through approval again.
       restoredItem.status = "pending";
       restoredItem.adminRemarks = "";
 
@@ -772,8 +889,8 @@ const handleCourseSubmit = (event) => {
                   </h2>
 
                   <p>
-                    Manage your courses, conduct live classes, create
-                    assignments, and support your students.
+                    Manage your courses, lessons, videos, live classes,
+                    assignments, and students.
                   </p>
                 </div>
 
@@ -781,8 +898,6 @@ const handleCourseSubmit = (event) => {
                   <GraduationCap size={78} />
                 </div>
               </div>
-
-              {/* STATISTICS */}
 
               <div className="teacher-stats-grid">
 
@@ -832,8 +947,6 @@ const handleCourseSubmit = (event) => {
 
               </div>
 
-              {/* COURSE APPROVAL SUMMARY */}
-
               <div className="teacher-overview-panel teacher-approval-summary">
                 <div className="teacher-panel-header">
                   <div>
@@ -869,8 +982,6 @@ const handleCourseSubmit = (event) => {
                   </div>
                 </div>
               </div>
-
-              {/* RECENT COURSES AND CLASSES */}
 
               <div className="teacher-overview-grid">
 
@@ -913,7 +1024,7 @@ const handleCourseSubmit = (event) => {
                           <h4>{course.title}</h4>
                           <p>
                             {course.category || "General"} ·{" "}
-                            {course.level || "Beginner"}
+                            {course.lessons?.length || 0} lessons
                           </p>
                         </div>
 
@@ -974,8 +1085,6 @@ const handleCourseSubmit = (event) => {
 
               </div>
 
-              {/* QUICK ACTIONS */}
-
               <div className="teacher-quick-actions">
                 <h2>Quick Actions</h2>
 
@@ -1025,7 +1134,7 @@ const handleCourseSubmit = (event) => {
             </section>
           )}
 
-          {/* MANAGE COURSES */}
+          {/* MANAGE COURSES AND LESSONS */}
 
           {activeSection === "courses" && (
             <section className="teacher-section" id="courses">
@@ -1034,8 +1143,8 @@ const handleCourseSubmit = (event) => {
                 <div>
                   <h2>Manage Courses</h2>
                   <p>
-                    Create, edit, and manage your learning courses.
-                    Every course must be approved by an administrator.
+                    Create courses and organize lessons, videos, and
+                    learning materials.
                   </p>
                 </div>
 
@@ -1051,8 +1160,9 @@ const handleCourseSubmit = (event) => {
               <div className="teacher-course-approval-info">
                 <Clock3 size={19} />
                 <p>
-                  Newly created or edited courses are sent for admin
-                  approval. Students can only access approved courses.
+                  New courses and changes to course details require admin
+                  approval. Lesson and video updates do not reset an
+                  already approved course.
                 </p>
               </div>
 
@@ -1078,61 +1188,163 @@ const handleCourseSubmit = (event) => {
               ) : (
                 <div className="teacher-course-grid">
 
-                  {filteredCourses.map((course) => (
-                    <article
-                      className="teacher-course-card"
-                      key={course.id}
-                    >
-                      <div className="teacher-course-card-top">
-                        <div className="teacher-course-icon">
-                          <BookOpen size={25} />
+                  {filteredCourses.map((course) => {
+                    const lessons = Array.isArray(course.lessons)
+                      ? course.lessons
+                      : [];
+
+                    return (
+                      <article
+                        className="teacher-course-card"
+                        key={course.id}
+                      >
+                        <div className="teacher-course-card-top">
+                          <div className="teacher-course-icon">
+                            <BookOpen size={25} />
+                          </div>
+
+                          <span>{course.level}</span>
                         </div>
 
-                        <span>{course.level}</span>
-                      </div>
+                        <h3>{course.title}</h3>
 
-                      <h3>{course.title}</h3>
+                        <p className="teacher-course-description">
+                          {course.description || "No description added."}
+                        </p>
 
-                      <p className="teacher-course-description">
-                        {course.description || "No description added."}
-                      </p>
-
-                      <div className="teacher-course-meta">
-                        <span>{course.category || "General"}</span>
-                        <span>
-                          {course.duration || "Duration not set"}
-                        </span>
-                      </div>
-
-                      <div className="teacher-course-status-row">
-                        <CourseStatus status={getCourseStatus(course)} />
-                      </div>
-
-                      {course.adminRemarks && (
-                        <div className="teacher-admin-remarks">
-                          <strong>Admin feedback:</strong>
-                          <p>{course.adminRemarks}</p>
+                        <div className="teacher-course-meta">
+                          <span>{course.category || "General"}</span>
+                          <span>
+                            {course.duration || "Duration not set"}
+                          </span>
                         </div>
-                      )}
 
-                      <div className="teacher-card-actions">
-                        <button
-                          type="button"
-                          onClick={() => openCourseModal(course)}
-                        >
-                          <Pencil size={16} /> Edit
-                        </button>
+                        <div className="teacher-course-status-row">
+                          <CourseStatus status={getCourseStatus(course)} />
+                        </div>
 
-                        <button
-                          type="button"
-                          className="teacher-delete-action"
-                          onClick={() => moveToDeleted("course", course)}
-                        >
-                          <Trash2 size={16} /> Delete
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+                        {course.adminRemarks && (
+                          <div className="teacher-admin-remarks">
+                            <strong>Admin feedback:</strong>
+                            <p>{course.adminRemarks}</p>
+                          </div>
+                        )}
+
+                        {/* LESSON SUMMARY */}
+
+                        <div className="teacher-lesson-summary">
+                          <div>
+                            <BookOpenCheck size={18} />
+                            <span>
+                              {lessons.length}{" "}
+                              {lessons.length === 1 ? "Lesson" : "Lessons"}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => openLessonModal(course)}
+                          >
+                            <Plus size={15} /> Add Lesson
+                          </button>
+                        </div>
+
+                        {/* LESSON LIST */}
+
+                        {lessons.length > 0 && (
+                          <div className="teacher-lesson-list">
+                            {lessons.map((lesson, index) => (
+                              <div
+                                className="teacher-lesson-item"
+                                key={lesson.id}
+                              >
+                                <div className="teacher-lesson-number">
+                                  {index + 1}
+                                </div>
+
+                                <div className="teacher-lesson-details">
+                                  <h4>{lesson.title}</h4>
+                                  <p>
+                                    {lesson.duration || "Duration not set"}
+                                  </p>
+
+                                  <div className="teacher-lesson-links">
+                                    {lesson.videoUrl && (
+                                      <a
+                                        href={lesson.videoUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        <PlayCircle size={13} /> Video
+                                      </a>
+                                    )}
+
+                                    {lesson.materialUrl && (
+                                      <a
+                                        href={lesson.materialUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        <Download size={13} /> Material
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="teacher-lesson-actions">
+                                  <button
+                                    type="button"
+                                    title="Edit lesson"
+                                    aria-label="Edit lesson"
+                                    onClick={() =>
+                                      openLessonModal(course, lesson)
+                                    }
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    title="Delete lesson"
+                                    aria-label="Delete lesson"
+                                    onClick={() =>
+                                      deleteLesson(course.id, lesson.id)
+                                    }
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {lessons.length === 0 && (
+                          <p className="teacher-no-lessons">
+                            No lessons added yet. Add videos or learning
+                            materials for this course.
+                          </p>
+                        )}
+
+                        <div className="teacher-card-actions">
+                          <button
+                            type="button"
+                            onClick={() => openCourseModal(course)}
+                          >
+                            <Pencil size={16} /> Edit Course
+                          </button>
+
+                          <button
+                            type="button"
+                            className="teacher-delete-action"
+                            onClick={() => moveToDeleted("course", course)}
+                          >
+                            <Trash2 size={16} /> Delete
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
 
                 </div>
               )}
@@ -1261,9 +1473,7 @@ const handleCourseSubmit = (event) => {
               <div className="teacher-section-heading">
                 <div>
                   <h2>Assignments</h2>
-                  <p>
-                    Create and manage assignments for your courses.
-                  </p>
+                  <p>Create and manage assignments for your courses.</p>
                 </div>
 
                 <button
@@ -1382,8 +1592,8 @@ const handleCourseSubmit = (event) => {
                 <div>
                   <h2>Your Learning Community</h2>
                   <p>
-                    Manage your students, view their details, and track
-                    their learning progress.
+                    View registered student details and track the learning
+                    community.
                   </p>
                 </div>
               </div>
@@ -1529,9 +1739,7 @@ const handleCourseSubmit = (event) => {
               <div className="teacher-section-heading">
                 <div>
                   <h2>Account Settings</h2>
-                  <p>
-                    View and manage your teacher profile details.
-                  </p>
+                  <p>View and manage your teacher profile details.</p>
                 </div>
               </div>
 
@@ -1630,7 +1838,7 @@ const handleCourseSubmit = (event) => {
                   {editingItem ? "Edit Course" : "Add New Course"}
                 </h2>
                 <p>
-                  Your course will be submitted for admin approval.
+                  Your course details will be submitted for admin approval.
                 </p>
               </div>
 
@@ -1751,6 +1959,155 @@ const handleCourseSubmit = (event) => {
                 >
                   <Save size={17} />
                   {editingItem ? "Resubmit for Approval" : "Submit Course"}
+                </button>
+
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* LESSON MODAL */}
+
+      {modalType === "lesson" && (
+        <div
+          className="teacher-modal-overlay"
+          onClick={closeModal}
+        >
+          <div
+            className="teacher-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+
+            <div className="teacher-modal-header">
+              <div>
+                <h2>
+                  {editingLessonId ? "Edit Lesson" : "Add Course Lesson"}
+                </h2>
+                <p>
+                  Course: {getCourseName(selectedCourseId)}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label="Close modal"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            <form onSubmit={handleLessonSubmit}>
+
+              <label>
+                Lesson Title
+
+                <input
+                  type="text"
+                  value={lessonForm.title}
+                  onChange={(event) =>
+                    setLessonForm({
+                      ...lessonForm,
+                      title: event.target.value
+                    })
+                  }
+                  placeholder="e.g. Introduction to React"
+                  required
+                />
+              </label>
+
+              <label>
+                Lesson Description
+
+                <textarea
+                  value={lessonForm.description}
+                  onChange={(event) =>
+                    setLessonForm({
+                      ...lessonForm,
+                      description: event.target.value
+                    })
+                  }
+                  placeholder="Explain what students will learn"
+                  rows="3"
+                />
+              </label>
+
+              <label>
+                Video URL
+
+                <input
+                  type="url"
+                  value={lessonForm.videoUrl}
+                  onChange={(event) =>
+                    setLessonForm({
+                      ...lessonForm,
+                      videoUrl: event.target.value
+                    })
+                  }
+                  placeholder="https://www.youtube.com/watch?v=..."
+                />
+              </label>
+
+              <label>
+                Learning Material URL
+
+                <input
+                  type="url"
+                  value={lessonForm.materialUrl}
+                  onChange={(event) =>
+                    setLessonForm({
+                      ...lessonForm,
+                      materialUrl: event.target.value
+                    })
+                  }
+                  placeholder="https://example.com/notes.pdf"
+                />
+              </label>
+
+              <label>
+                Lesson Duration
+
+                <input
+                  type="text"
+                  value={lessonForm.duration}
+                  onChange={(event) =>
+                    setLessonForm({
+                      ...lessonForm,
+                      duration: event.target.value
+                    })
+                  }
+                  placeholder="e.g. 25 minutes"
+                />
+              </label>
+
+              <p className="teacher-lesson-form-hint">
+                Add at least one video URL or learning material URL.
+                You can add both.
+              </p>
+
+              {formError && (
+                <p className="teacher-profile-error" role="alert">
+                  {formError}
+                </p>
+              )}
+
+              <div className="teacher-modal-actions">
+
+                <button
+                  type="button"
+                  className="teacher-modal-cancel"
+                  onClick={closeModal}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  className="teacher-primary-button"
+                  type="submit"
+                >
+                  <Save size={17} />
+                  {editingLessonId ? "Update Lesson" : "Save Lesson"}
                 </button>
 
               </div>
