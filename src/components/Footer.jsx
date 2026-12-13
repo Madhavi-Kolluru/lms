@@ -87,7 +87,7 @@ function Footer() {
       <div className="footer-bottom">
         <div className="footer-container footer-bottom-content">
           <p>
-            © {new Date().getFullYear()} Learnify. All rights reserved.
+            © {new Date().getFullYear()} lms-nextgen. All rights reserved.
           </p>
 
           <div>
